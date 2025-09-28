@@ -1,3 +1,4 @@
+# api.py
 from fastapi import FastAPI, Form, Request, Response
 from twilio.twiml.voice_response import VoiceResponse, Gather
 from twilio.rest import Client
@@ -5,10 +6,11 @@ from dotenv import load_dotenv
 import os
 from crewai import Crew, Process
 
-from agents import vet_appointment_agent
-from tasks import confirmation_task
+from agents import pet_owner_agent
+from tasks import scheduling_task
 from manager import conversation_manager
-
+import openlit
+openlit.init(otlp_endpoint="http://127.0.0.1:4318")
 load_dotenv()
 
 app = FastAPI()
@@ -54,33 +56,16 @@ async def voice_webhook(CallSid: str = Form(...), SpeechResult: str = Form(None)
     if SpeechResult:
         conversation_manager.update_conversation(CallSid, "customer", SpeechResult)
     
-    # Check for confirmation in the customer's response
-    if SpeechResult and any(word in SpeechResult.lower() for word in ["yes", "confirm", "correct", "that's right"]):
-        state = conversation_manager.get_conversation_state(CallSid)
-        state["details_collected"]["appointment_confirmed"] = True
-    
-    # Check if we should end the call first
     if conversation_manager.should_conclude(CallSid):
-        response.say("Thank you for confirming all the details! We look forward to seeing you and your pet. Have a wonderful day!", voice='Polly.Joanna-Neural')
-        response.hangup()
-        
-        # End the call through Twilio
-        try:
-            client.calls(CallSid).update(status='completed')
-        except Exception as e:
-            print(f"Error ending call: {e}")
-        
+        response.hangup() 
         return Response(content=str(response), media_type="application/xml")
     
     state = conversation_manager.get_conversation_state(CallSid)
-    details = state.get("details_collected", {})
+    pet_owner_info_dict = state.get("pet_owner_info", {}) 
     
-    # Format details for the task
-    details_str = "\n".join([f"{k}: {v}" for k, v in details.items() if v])
-    
-    appointment_crew = Crew(
-        agents=[vet_appointment_agent],
-        tasks=[confirmation_task],
+    pet_owner_crew = Crew(
+        agents=[pet_owner_agent],
+        tasks=[scheduling_task],
         process=Process.sequential,
         verbose=True
     )
@@ -88,11 +73,10 @@ async def voice_webhook(CallSid: str = Form(...), SpeechResult: str = Form(None)
     crew_input = {
         "call_sid": CallSid,
         "conversation_context": conversation_manager.get_conversation_context(CallSid),
-        "details_collected": details_str,
-        "conversation_stage": state.get("stage", "greeting")
+        "pet_owner_info": pet_owner_info_dict,
     }
 
-    crew_result = appointment_crew.kickoff(inputs=crew_input)
+    crew_result = pet_owner_crew.kickoff(inputs=crew_input)
     agent_response_text = crew_result.raw
 
     conversation_manager.update_conversation(CallSid, "agent", agent_response_text)

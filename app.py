@@ -1,9 +1,10 @@
+# app.py (Streamlit Front-End)
 import streamlit as st
 import requests
 import time
 import datetime
 
-st.set_page_config(layout="wide", page_title="Vet Feedback Agent")
+st.set_page_config(layout="wide", page_title="Vet Appointment Agent")
 
 API_URL = "http://127.0.0.1:8000"
 
@@ -16,7 +17,7 @@ if 'call_start_time' not in st.session_state:
     st.session_state.call_start_time = None
 
 def display_call_summary(call_sid):
-    # Display Transcript
+
     transcript_response = requests.get(f"{API_URL}/transcript/{call_sid}")
     if transcript_response.status_code == 200:
         data = transcript_response.json()
@@ -28,67 +29,42 @@ def display_call_summary(call_sid):
                 transcript_html += f"<p><b>👤 Customer:</b> {message['content']}</p>"
         transcript_placeholder.markdown(transcript_html, unsafe_allow_html=True)
 
-    # Display Conversation & Pet State in Sidebar
+  
     state_response = requests.get(f"{API_URL}/conversation-state/{call_sid}")
     if state_response.status_code == 200:
         state_data = state_response.json()
+        pet_owner_info = state_data.get('pet_owner_info', {})
         
         with state_placeholder.container():
-            stage = state_data.get('stage', 'N/A').replace('_', ' ').capitalize()
-            st.metric("Conversation Stage", stage)
+            appointment_confirmed = pet_owner_info.get("appointment_confirmed", False)
+            if appointment_confirmed:
+                st.success("Appointment Status: ✅ Confirmed")
+                st.progress(1.0) 
+            else:
+                st.info("Appointment Status: ⏳ Pending Confirmation")
+                st.progress(0.5) 
             
-            # Show progress based on stage
-            stages = ["Greeting", "Collecting guardian", "Collecting pet details", 
-                     "Collecting appointment", "Confirming", "Concluded"]
-            current_index = stages.index(stage) if stage in stages else 0
-            st.progress((current_index + 1) / len(stages))
 
         with pet_details_placeholder.container():
-            details = state_data.get('details_collected', {})
-            confirmed_status = "✅ Confirmed" if stage in ["Confirming", "Concluded"] else "⏳ Pending"
-
-            st.subheader("🐾 Collected Details")
-
-            st.subheader("🐾 Collected Details")
+            st.subheader("Max's Information for this Call")
             
             col1, col2 = st.columns(2)
             
             with col1:
-                if details.get('guardian_name'):
-                    st.success(f"**Guardian:** {details.get('guardian_name')}")
-                else:
-                    st.info("**Guardian:** Not collected")
-                
-                if details.get('pet_name'):
-                    st.success(f"**Pet Name:** {details.get('pet_name')}")
-                else:
-                    st.info("**Pet Name:** Not collected")
-                
-                if details.get('pet_species'):
-                    st.success(f"**Species:** {details.get('pet_species')}")
-                else:
-                    st.info("**Species:** Not collected")
+                st.write(f"**Guardian:** {pet_owner_info.get('guardian_name', 'N/A')}")
+                st.write(f"**Pet Name:** {pet_owner_info.get('pet_name', 'N/A')}")
+                st.write(f"**Species:** {pet_owner_info.get('pet_species', 'N/A')}")
             
             with col2:
-                if details.get('pet_breed'):
-                    st.success(f"**Breed:** {details.get('pet_breed')}")
-                else:
-                    st.info("**Breed:** Not collected")
+                st.write(f"**Breed:** {pet_owner_info.get('pet_breed', 'N/A')}")
+                st.write(f"**DOB/Age:** {pet_owner_info.get('pet_dob', 'N/A')}")
                 
-                if details.get('pet_dob'):
-                    st.success(f"**DOB/Age:** {details.get('pet_dob')}")
-                else:
-                    st.info("**DOB/Age:** Not collected")
-                
-                if details.get('appointment_date'):
-                    appointment_text = details.get('appointment_date')
-                    if details.get('appointment_time'):
-                        appointment_text += f" at {details.get('appointment_time')}"
-                    st.success(f"**Appointment:** {appointment_text}")
-                else:
-                    st.info("**Appointment:** Not scheduled")
+                appointment_text = pet_owner_info.get('preferred_appointment_date', 'N/A')
+                if pet_owner_info.get('preferred_appointment_time'):
+                    appointment_text += f" at {pet_owner_info.get('preferred_appointment_time', 'N/A')}"
+                st.write(f"**Preferred Appointment:** {appointment_text}")
             
-            st.write(f"**Status:** {confirmed_status}")
+            st.write(f"**Appointment Confirmed:** {'✅ Yes' if appointment_confirmed else '❌ No'}")
 
 
 # --- Sidebar for Controls and Status ---
@@ -126,10 +102,10 @@ with st.sidebar:
                 st.session_state.call_active = False
                 st.rerun()
     
-    st.subheader("Conversation State")
+    st.subheader("Call Progress")
     state_placeholder = st.empty()
 
-    st.subheader("🐾 Collected Details")
+    st.subheader("📞 Call Information")
     pet_details_placeholder = st.empty()
 
 
